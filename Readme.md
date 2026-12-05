@@ -36,9 +36,10 @@ some other projects and blog posts including:
 General security improvements include:
 * use ECDSA certificates with prime256v1 curve
 * require a minimum of TLS version 1.3
+* enforce post-quantum hybrid key exchange (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) and 256-bit ciphers by default on new installs (can be disabled with `--no-enforce-pqc` for legacy clients)
 * use tls-crypt to authenticate tcp control channel packets
 * authenticate packets with `SHA256`
-* use modern AEAD ciphers (`AES-128-GCM`, `AES-256-GCM`, `CHACHA20-POLY1305`) for data channel
+* use modern AEAD ciphers (`AES-256-GCM`, `CHACHA20-POLY1305`, plus `AES-128-GCM` when PQC is not enforced) for data channel
 * verify server x509 certificate name matches VPN common name
 
 Feel free to suggest corrections, improvements, etc.
@@ -84,6 +85,10 @@ You can view server configuration options by running:
 * add notification to a Slack webhook for logging client connect/disconnect events (see below for more details)
 
       docker compose run --rm openvpn ovpn_genconfig ... -s https://hooks.slack.com/...
+
+* disable post-quantum cryptography enforcement (for compatibility with older clients that do not support OpenSSL 3.5+ / ML-KEM):
+
+      docker compose run --rm openvpn ovpn_genconfig --no-enforce-pqc -d 8.8.8.8 vpn.example.com
 
 ## Generate Client Config
 

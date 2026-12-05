@@ -10,6 +10,8 @@ def test_load_config(get_sample_dir):
     config = load_config(get_sample_dir, "config.json")
     assert config["common_name"] == "vpn.example.com"
     assert config["dns_servers"][0] == "1.1.1.1"
+    # Existing installs without enforcePQC in config.json should default to False
+    assert config["enforcePQC"] is False
 
 def test_read_file():
     assert read_file(get_expected_output_file("foo.txt")) == "FOO"
@@ -27,11 +29,15 @@ def test_read_x509_end_date(get_sample_dir):
     assert end_date == datetime(2025, 4, 19, 22, 17, 51)
 
 def test_save_config(get_temp_dir):
-    data = {}
-    data["foo"] = "bar"
+    data = {"foo": "bar"}
     save_config(data, get_temp_dir, "config.json")
     config = load_config(get_temp_dir, "config.json")
-    assert config == data
+    assert config == {"foo": "bar", "enforcePQC": False}
+
+    data_pqc = {"foo": "bar", "enforcePQC": True}
+    save_config(data_pqc, get_temp_dir, "config.json")
+    config_pqc = load_config(get_temp_dir, "config.json")
+    assert config_pqc == data_pqc
 
 def test_render_template(get_sample_dir):
     data = load_config(get_sample_dir, "config.json")

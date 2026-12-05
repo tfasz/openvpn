@@ -3,7 +3,7 @@ import os
 
 from click.testing import CliRunner
 from ovpn_genconfig import gen_server
-from ovpn_util import read_file
+from ovpn_util import load_config, read_file
 from tests import read_expected_output
 
 def test_server_cli(get_temp_dir):
@@ -11,6 +11,15 @@ def test_server_cli(get_temp_dir):
     print(f"{result.output}")
     assert result.exit_code == 0
     assert read_file(os.path.join(get_temp_dir, "server.conf")) == read_expected_output("test-server.conf")
+    assert load_config(get_temp_dir)["enforcePQC"] is True
+
+def test_server_cli_no_pqc(get_temp_dir):
+    result = CliRunner().invoke(gen_server, ["-t", "-d", "192.168.0.2", "-d", "192.168.0.3", "-D", get_temp_dir,
+                                             "--no-enforce-pqc", "vpn.example.com"])
+    print(f"{result.output}")
+    assert result.exit_code == 0
+    assert read_file(os.path.join(get_temp_dir, "server.conf")) == read_expected_output("test-server-no-pqc.conf")
+    assert load_config(get_temp_dir)["enforcePQC"] is False
 
 def test_server_cli_slack(get_temp_dir):
     result = CliRunner().invoke(gen_server, ["-t", "-d", "192.168.0.2", "-d", "192.168.0.3", "-D", get_temp_dir,
