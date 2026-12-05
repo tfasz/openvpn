@@ -86,7 +86,7 @@ You can view server configuration options by running:
 
       docker compose run --rm openvpn ovpn_genconfig ... -s https://hooks.slack.com/...
 
-* disable post-quantum cryptography enforcement (for compatibility with older clients that do not support OpenSSL 3.5+ / ML-KEM):
+* disable strict post-quantum cryptography enforcement (still prefers PQC for modern clients, while allowing classical `prime256v1` fallback for older clients that do not support OpenSSL 3.5+ / ML-KEM):
 
       docker compose run --rm openvpn ovpn_genconfig --no-enforce-pqc -d 8.8.8.8 vpn.example.com
 
