@@ -21,7 +21,9 @@ def load_config(vpn_dir, config_file_name="config.json"):
     if not config_exists(vpn_dir, config_file_name):
         raise ValidationException("No config file exists - have you run ovpn_genconfig?")
     config_file = get_vpn_config_file(vpn_dir, config_file_name)
-    return load_json(config_file)
+    config = load_json(config_file)
+    config.setdefault("enforcePQC", False)
+    return config
 
 def load_json(json_file):
     """Load a JSON file and return as dictionary"""
