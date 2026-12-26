@@ -1,16 +1,12 @@
 # Original credit: https://github.com/jpetazzo/dockvpn
-FROM alpine:latest AS base
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS base
 LABEL org.opencontainers.image.source="https://github.com/tfasz/openvpn"\
       org.opencontainers.image.title="OpenVPN Docker Container" \
       org.opencontainers.image.description="An OpenVPN server in a Docker container with regular updates and secure defaults." \
       org.opencontainers.image.licenses="MIT"
 
-# Setup /opt/ovpn folder for all of our config scripts. We will later symlink shortcuts to this location.
-COPY ./requirements.txt /opt/
-RUN apk add --no-cache openvpn iptables bash easy-rsa python3 && \
-    rm -f /usr/lib/python3.*/EXTERNALLY-MANAGED && \
-    python3 -m ensurepip && pip3 install --no-cache-dir --upgrade pip setuptools && \
-    pip3 install --no-cache-dir -r /opt/requirements.txt && \
+# Install runtime dependencies from signed Alpine APK repositories (no pip/PyPI).
+RUN apk add --no-cache openvpn iptables bash easy-rsa python3 py3-click py3-jinja2 && \
     ln -s /usr/share/easy-rsa/easyrsa /usr/local/bin && \
     rm -rf /tmp/* /var/tmp/*
 
@@ -27,9 +23,8 @@ EXPOSE 1194/udp
 # You can build and run tests with: docker build -t ovpn-test --target test .
 FROM base AS test-base
 
-# Install requirements first so we don't need to do this everytime our scripts/tests change.
-COPY ./requirements-test.txt /opt/
-RUN pip3 install --no-cache-dir -r /opt/requirements-test.txt
+# Install test/lint dependencies from signed Alpine APK repositories.
+RUN apk add --no-cache py3-pytest py3-pytest-cov py3-pylint
 # Copy whole directory and run tests + lint
 COPY . /opt/ovpn-test
 FROM test-base AS test
