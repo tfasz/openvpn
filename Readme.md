@@ -82,9 +82,10 @@ You can view server configuration options by running:
 
       docker compose run --rm openvpn ovpn_genconfig -t -p 443 -d 192.168.0.2 vpn.example.com
 
-* add notification to a Slack webhook for logging client connect/disconnect events (see below for more details)
+* add notification to a Slack webhook or generic HTTP endpoint (such as [ntfy](https://ntfy.sh/)) for logging client connect/disconnect events (see below for more details):
 
       docker compose run --rm openvpn ovpn_genconfig ... -s https://hooks.slack.com/...
+      docker compose run --rm openvpn ovpn_genconfig ... -n https://ntfy.example.com/openvpn -H "Tags: lock"
 
 * disable strict post-quantum cryptography enforcement (still prefers PQC for modern clients, while allowing classical `prime256v1` fallback for older clients that do not support OpenSSL 3.5+ / ML-KEM):
 
@@ -108,12 +109,14 @@ You can revoke a client certificate by running:
 
       docker compose run --rm openvpn ovpn_revokeclient [CLIENT-NAME]
 
-## Slack Notifications
+## Connect / Disconnect Notifications (Slack & HTTP / ntfy)
 
-You can configure OpenVPN to call a script on client connect/disconnect. An example of a script which posts
-notifications to Slack is included. You will first need to set up a Slack Webhook integration following [their
-documentation](https://slack.com/help/articles/115005265063-Incoming-webhooks-for-Slack)
-and then include the Webhook URL when configuring the server.
+You can configure OpenVPN to send asynchronous, fail-open notifications on client connect/disconnect events (notification delivery runs in the background so it never stalls VPN traffic or blocks client connections if the notification endpoint is unreachable):
+
+* **Slack Webhook (`-s` / `--slack-notify`):** Set up a Slack Webhook integration following [their documentation](https://slack.com/help/articles/115005265063-Incoming-webhooks-for-Slack) and pass the Webhook URL when configuring the server.
+* **Generic HTTP / ntfy (`-n` / `--notify-url`):** Sends an HTTP `POST` with a plain-text message body and a `Title` header (`OpenVPN Connect` / `OpenVPN Disconnect`), which works out of the box with [ntfy](https://ntfy.sh/) and similar services.
+  * Pass optional custom headers with `-H` / `--notify-header "Key: Value"` (repeatable).
+  * To avoid storing bearer tokens in `config.json` or shell history, you can instead pass `OVPN_NOTIFY_TOKEN` as an environment variable to the container (automatically sent as `Authorization: Bearer <token>`).
 
 ## Backup Data Directory
 

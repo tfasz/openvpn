@@ -27,3 +27,14 @@ def test_server_cli_slack(get_temp_dir):
     print(f"{result.output}")
     assert result.exit_code == 0
     assert read_file(os.path.join(get_temp_dir, "server.conf")) == read_expected_output("test-server-slack.conf")
+
+def test_server_cli_http_notify(get_temp_dir):
+    result = CliRunner().invoke(gen_server, ["-t", "-d", "192.168.0.2", "-d", "192.168.0.3", "-D", get_temp_dir,
+                                             "-n", "https://ntfy.example.com/openvpn", "-H", "Tags: lock",
+                                             "vpn.example.com"])
+    print(f"{result.output}")
+    assert result.exit_code == 0
+    assert read_file(os.path.join(get_temp_dir, "server.conf")) == read_expected_output("test-server-slack.conf")
+    saved = load_config(get_temp_dir)
+    assert saved["notify_url"] == "https://ntfy.example.com/openvpn"
+    assert saved["notify_headers"] == ["Tags: lock"]

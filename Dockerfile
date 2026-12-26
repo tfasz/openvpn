@@ -6,7 +6,7 @@ LABEL org.opencontainers.image.source="https://github.com/tfasz/openvpn"\
       org.opencontainers.image.licenses="MIT"
 
 # Install runtime dependencies from signed Alpine APK repositories (no pip/PyPI).
-RUN apk add --no-cache openvpn iptables bash easy-rsa python3 py3-click py3-jinja2 && \
+RUN apk add --no-cache openvpn iptables bash easy-rsa python3 py3-click py3-jinja2 tini && \
     ln -s /usr/share/easy-rsa/easyrsa /usr/local/bin && \
     rm -rf /tmp/* /var/tmp/*
 
@@ -42,4 +42,5 @@ RUN ln -s /opt/ovpn/ovpn_genconfig.py /usr/local/bin/ovpn_genconfig && \
     ln -s /opt/ovpn/ovpn_run /usr/local/bin/ovpn_run && \
     ln -s /opt/ovpn/ovpn_version /usr/local/bin/ovpn_version && \
     chmod a+x /opt/ovpn/ovpn_run /opt/ovpn/ovpn_version /opt/ovpn/*.py
+ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["ovpn_run"]

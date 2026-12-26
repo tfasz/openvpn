@@ -4,7 +4,8 @@ from ovpn_util import render_template, save_config, write_file
 
 class ServerConfig:
     """Track server config values and generate config file"""
-    def __init__(self, vpn_dir, name, port, tcp, dns_servers, slack_notify_url=None, mtu=1500, enforce_pqc=True):
+    def __init__(self, vpn_dir, name, port, tcp, dns_servers, slack_notify_url=None, mtu=1500, enforce_pqc=True,
+                 notify_url=None, notify_headers=None):
         self.vpn_dir = vpn_dir
         self.data = {}
         self.data['common_name'] = name
@@ -12,6 +13,8 @@ class ServerConfig:
         self.data['proto'] = "tcp4" if tcp else "udp4"
         self.data['dns_servers'] = dns_servers
         self.data['slack_notify_url'] = slack_notify_url
+        self.data['notify_url'] = notify_url
+        self.data['notify_headers'] = list(notify_headers) if notify_headers else []
         self.data['mtu'] = mtu
         self.data['enforcePQC'] = enforce_pqc
 
