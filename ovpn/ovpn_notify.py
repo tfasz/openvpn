@@ -6,8 +6,35 @@ and client-disconnect script reference in the server.conf file. Values are passe
 process - see examples below.
 """
 
+import os
+import subprocess
+import sys
 import click
 from notify_handler import NotificationHandler
+from ovpn_util import ValidationException
+
+def _spawn_background(vpndir, event_type, connect_time, duration, client_ip, client_name, sent, received):
+    """Detach notification delivery to a background process so OpenVPN is never blocked."""
+    cmd = [sys.executable, os.path.abspath(__file__), "--sync", "-D", vpndir]
+    opt_pairs = [
+        ("-e", event_type),
+        ("-t", connect_time),
+        ("-d", duration),
+        ("-i", client_ip),
+        ("-c", client_name),
+        ("-s", sent),
+        ("-r", received),
+    ]
+    for flag, val in opt_pairs:
+        if val is not None:
+            cmd.extend([flag, str(val)])
+    # Intentionally detached so OpenVPN's single-threaded event loop returns immediately;
+    # tini (PID 1) reaps the background process on exit.
+    subprocess.Popen(  # pylint: disable=consider-using-with
+        cmd,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+    )
 
 @click.command()
 @click.argument("file", required=False)
@@ -19,10 +46,18 @@ from notify_handler import NotificationHandler
 @click.option("-c", "--client-name", envvar='common_name', help="Client common name", metavar="<NAME>")
 @click.option("-s", "--sent", type=int, envvar='bytes_sent', help="Bytes sent", metavar="<NUM>")
 @click.option("-r", "--received", type=int, envvar='bytes_received', help="Bytes received", metavar="<NUM>")
-def notify(vpndir, event_type, connect_time, duration, client_ip, client_name, sent, received, file=None):
+@click.option("--sync", is_flag=True, help="Send notification synchronously instead of detaching to background")
+def notify(vpndir, event_type, connect_time, duration, client_ip, client_name, sent, received, sync, file=None):
     """Trigger notification handler on client connect and disconnect events."""
-    handler = NotificationHandler(vpndir, event_type, connect_time, duration, client_ip, client_name, sent, received)
-    handler.send()
+    try:
+        if not sync:
+            _spawn_background(vpndir, event_type, connect_time, duration, client_ip, client_name, sent, received)
+            return
+        handler = NotificationHandler(vpndir, event_type, connect_time, duration, client_ip, client_name, sent, received)
+        handler.send()
+    except (OSError, ValidationException) as ex:
+        # Always fail open so notification issues never block VPN client connections.
+        print(f"Notification error (ignored): {ex}")
 
 if __name__ == '__main__':
     notify()

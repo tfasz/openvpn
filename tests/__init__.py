@@ -39,3 +39,18 @@ def day_diff(date1, date2):
 def assert_between(value, low, high):
     assert value >= low
     assert value <= high
+
+class MockHttpResponse:
+    """Mock urllib HTTP response context manager for notification tests."""
+    def __init__(self, status, body):
+        self.status = status
+        self._body = body.encode("utf-8")
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
