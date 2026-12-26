@@ -15,7 +15,10 @@ from ovpn_util import ValidationException
 
 def _spawn_background(vpndir, event_type, connect_time, duration, client_ip, client_name, sent, received):
     """Detach notification delivery to a background process so OpenVPN is never blocked."""
-    cmd = [sys.executable, os.path.abspath(__file__), "--sync", "-D", vpndir]
+    # OpenVPN strips PATH when invoking client-connect/disconnect scripts, which causes
+    # CPython (via #!/usr/bin/env python3) to leave sys.executable empty.
+    python_bin = sys.executable or "/usr/bin/python3"
+    cmd = [python_bin, os.path.realpath(__file__), "--sync", "-D", vpndir]
     opt_pairs = [
         ("-e", event_type),
         ("-t", connect_time),
