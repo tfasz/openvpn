@@ -4,6 +4,8 @@
 #
 set -e
 
+echo "Starting OpenVPN container (release: ${OVPN_VERSION:-dev})"
+
 OVPN_NATDEVICE=eth0
 OVPN_SERVER="192.168.255.0/24"
 OVPN_ROUTES=([0]="192.168.254.0/24")

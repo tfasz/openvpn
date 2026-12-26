@@ -42,5 +42,7 @@ RUN ln -s /opt/ovpn/ovpn_genconfig.py /usr/local/bin/ovpn_genconfig && \
     ln -s /opt/ovpn/ovpn_run /usr/local/bin/ovpn_run && \
     ln -s /opt/ovpn/ovpn_version /usr/local/bin/ovpn_version && \
     chmod a+x /opt/ovpn/ovpn_run /opt/ovpn/ovpn_version /opt/ovpn/*.py
+ARG OVPN_VERSION=dev
+ENV OVPN_VERSION=${OVPN_VERSION}
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["ovpn_run"]
