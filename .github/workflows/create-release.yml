@@ -66,6 +66,7 @@ jobs:
         needs: build-and-push-image
         permissions:
             contents: write
+            pull-requests: read
         steps:
             - name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,42 +74,114 @@ jobs:
                   fetch-depth: 0 # Required: Fetch all history (not just the top commit)
                   fetch-tags: true # Required: Explicitly tell git to fetch tags
 
-            - name: Get git info
-              id: git_info
-              run: |
-                  EOF="EOF_$(openssl rand -hex 16)"
-                  {
-                      echo "COMMIT_MSG<<${EOF}"
-                      git log -1 --pretty=format:"%s"
-                      echo ""
-                      echo "${EOF}"
-                      echo "PREVIOUS_TAG<<${EOF}"
-                      git tag --sort=-v:refname | head -n 2 | tail -n 1
-                      echo "${EOF}"
-                  } >> "$GITHUB_ENV"
-
-            - name: Get version info
-              run: |
-                  EOF="EOF_$(openssl rand -hex 16)"
-                  {
-                      echo "VERSION_CONTENT<<${EOF}"
-                      cat versions.txt
-                      echo "${EOF}"
-                  } >> "$GITHUB_ENV"
             - name: Build Release Notes
               id: build_notes
               env:
-                  # Map the variables that envsubst will look for
                   REPO: ${{ github.repository }}
                   CURRENT_TAG: ${{ github.ref_name }}
-                  CUSTOM_INTRO_VAR: ${{ vars.RELEASE_INTRO }}
-                  BUILD_SIGNATURE: ${{ vars.SIGNATURE }}
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: |
-                  envsubst '$REPO $COMMIT_MSG $PREVIOUS_TAG $CURRENT_TAG $DIFF_URL $CUSTOM_INTRO_VAR $VERSION_CONTENT $BUILD_SIGNATURE' < .github/release_template.md > release_notes.md
+                  python3 - <<'EOF'
+                  import json
+                  import os
+                  import re
+                  import subprocess
+                  import urllib.request
+
+                  repo = os.environ["REPO"]
+                  current_tag = os.environ["CURRENT_TAG"]
+                  token = os.environ["GITHUB_TOKEN"]
+
+                  prev_tag = subprocess.check_output(
+                      ["git", "describe", "--tags", "--abbrev=0", f"{current_tag}^"],
+                      text=True,
+                  ).strip()
+
+                  log_out = subprocess.check_output(
+                      ["git", "log", "--no-merges", "--pretty=format:%H%x1f%s", f"{prev_tag}..{current_tag}"],
+                      text=True,
+                  )
+
+                  seen_prs = set()
+                  changes = []
+                  for line in log_out.splitlines():
+                      if not line.strip():
+                          continue
+                      sha, subject = line.split("\x1f", 1)
+                      if "[skip ci]" in subject:
+                          continue
+                      headers = {
+                          "Accept": "application/vnd.github+json",
+                          "User-Agent": "create-release",
+                      }
+                      if token:
+                          headers["Authorization"] = f"Bearer {token}"
+                      req = urllib.request.Request(
+                          f"https://api.github.com/repos/{repo}/commits/{sha}/pulls",
+                          headers=headers,
+                      )
+                      prs = []
+                      try:
+                          with urllib.request.urlopen(req, timeout=15) as resp:
+                              prs = json.load(resp)
+                      except Exception:
+                          prs = []
+                      merged_prs = [p for p in prs if p.get("merged_at")]
+                      if merged_prs:
+                          pr = merged_prs[0]
+                          num = pr["number"]
+                          if num in seen_prs:
+                              continue
+                          seen_prs.add(num)
+                          changes.append(f"- {pr['title']} (#{num})")
+                      else:
+                          changes.append(f"- {subject}")
+
+                  if not changes:
+                      changes = [f"- Release {current_tag}"]
+
+                  with open("versions.txt", encoding="utf-8") as f:
+                      versions = f.read().replace("\r\n", "\n").strip()
+
+                  ovpn_match = re.search(r"^OpenVPN\s+(\S+)", versions, re.M)
+                  alpine_match = re.search(r"^VERSION_ID=(\S+)", versions, re.M)
+                  title_parts = []
+                  if ovpn_match:
+                      title_parts.append(f"OpenVPN {ovpn_match.group(1)}")
+                  if alpine_match:
+                      title_parts.append(f"Alpine {alpine_match.group(1)}")
+                  release_title = " / ".join(title_parts)
+
+                  with open(".github/release_template.md", encoding="utf-8") as f:
+                      notes = f.read()
+
+                  replacements = {
+                      "${CHANGES}": "\n".join(changes),
+                      "${REPO}": repo,
+                      "${PREVIOUS_TAG}": prev_tag,
+                      "${CURRENT_TAG}": current_tag,
+                      "${VERSION_CONTENT}": versions,
+                  }
+                  for placeholder, value in replacements.items():
+                      notes = notes.replace(placeholder, value)
+
+                  with open("release_notes.md", "w", encoding="utf-8") as f:
+                      f.write(notes)
+
+                  delim = f"EOF_{os.urandom(16).hex()}"
+                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                      out.write(f"release_title<<{delim}\n{release_title}\n{delim}\n")
+                  EOF
 
             - name: Release
-              uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
               if: github.ref_type == 'tag'
-              with:
-                  body_path: release_notes.md
-                  make_latest: true
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  CURRENT_TAG: ${{ github.ref_name }}
+                  RELEASE_TITLE: ${{ steps.build_notes.outputs.release_title }}
+              run: |
+                  if [ -n "$RELEASE_TITLE" ]; then
+                      gh release create "$CURRENT_TAG" --title "$RELEASE_TITLE" --notes-file release_notes.md --latest
+                  else
+                      gh release create "$CURRENT_TAG" --notes-file release_notes.md --latest
+                  fi
