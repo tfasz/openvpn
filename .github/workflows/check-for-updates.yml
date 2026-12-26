@@ -5,6 +5,8 @@ on:
     schedule:
         - cron: '0 0 * * 0' # run job every Sunday at midnight UTC
 
+permissions: {}
+
 jobs:
     check-for-updates:
         runs-on: ubuntu-latest
@@ -14,7 +16,7 @@ jobs:
 
         steps:
             - name: Checkout repository
-              uses: actions/checkout@v6
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
             - name: Run check-for-updates script
               run: ./check-for-updates.sh
@@ -26,16 +28,17 @@ jobs:
                       echo "changed=false" >> "$GITHUB_OUTPUT"
                   else
                       echo "changed=true" >> "$GITHUB_OUTPUT"
+                      EOF="EOF_$(openssl rand -hex 16)"
                       {
-                          echo "diff<<EOF"
+                          echo "diff<<${EOF}"
                           git diff versions.txt
-                          echo "EOF"
+                          echo "${EOF}"
                       } >> "$GITHUB_OUTPUT"
                   fi
 
             - name: Create Pull Request
               if: steps.diff.outputs.changed == 'true'
-              uses: peter-evans/create-pull-request@v7
+              uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
               with:
                   add-paths: versions.txt
                   commit-message: Update versions.txt with latest package versions
