@@ -4,17 +4,19 @@
 Handle notifications on VPN connect and disconnect events.
 """
 
+import json
+import urllib.request
 from ovpn_util import load_config
-from slack_sdk.webhook import WebhookClient
 
 class NotificationHandler:
     """Manage notifications"""
     def __init__(self, vpn_dir, event_type, connect_time, duration, client_ip, client_name, bytes_sent, bytes_received):
         """Notify subscribers on client connect and disconnect events."""
         self.msg = None
+        self.handler = None
         # Based on config set our notification processor
         config = load_config(vpn_dir)
-        if "slack_notify_url" in config:
+        if config.get("slack_notify_url"):
             self.handler = SlackNotification(config["slack_notify_url"])
 
         # Based on event type setup message details
@@ -36,16 +38,25 @@ class NotificationHandler:
 
 class SlackNotification:
     """Send a webhook to Slack"""
-    def __init__(self, url):
+    def __init__(self, url, timeout=5):
         """Init our client"""
         self.url = url
+        self.timeout = timeout
 
     def send(self, msg):
         """Send our notification"""
-        client = WebhookClient(self.url)
-        response = client.send(text=msg)
-        print(f"Slack notification status #{response.status_code}:{response.body}")
-        return response
+        payload = json.dumps({"text": msg}).encode("utf-8")
+        req = urllib.request.Request(
+            self.url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout) as response:
+            status = response.status
+            body = response.read().decode("utf-8", errors="replace")
+        print(f"Slack notification status #{status}:{body}")
+        return status, body
 
 def get_duration_text(duration):
     """Get a friendly text string for the connected duration"""
