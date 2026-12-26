@@ -5,29 +5,43 @@ on:
         tags:
             # Pattern: YYYY-MM-NUM 4 digits, hyphen, 2 digits, hyphen, 1 digit
             - "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9]"
+
+permissions: {}
+
 env:
     REGISTRY: ghcr.io
     IMAGE_NAME: ${{ github.repository }}
+
 jobs:
+    test:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - name: Test image
+              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+              with:
+                  context: .
+                  push: false
+                  target: test
+
     build-and-push-image:
         runs-on: ubuntu-latest
+        needs: test
         permissions:
             contents: read
             packages: write
 
         steps:
             - name: Checkout repository
-              uses: actions/checkout@v6
-
-            - name: Test image
-              uses: docker/build-push-action@v7
-              with:
-                  context: .
-                  push: false
-                  target: test
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
             - name: Log in to the Container registry
-              uses: docker/login-action@v4
+              uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
                   registry: ${{ env.REGISTRY }}
                   username: ${{ github.actor }}
@@ -35,12 +49,12 @@ jobs:
 
             - name: Extract metadata (tags, labels) for Docker
               id: meta
-              uses: docker/metadata-action@v6
+              uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
               with:
                   images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
 
             - name: Build and push Docker image
-              uses: docker/build-push-action@v7
+              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
               with:
                   context: .
                   push: true
@@ -54,7 +68,7 @@ jobs:
             contents: write
         steps:
             - name: Checkout
-              uses: actions/checkout@v6
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 0 # Required: Fetch all history (not just the top commit)
                   fetch-tags: true # Required: Explicitly tell git to fetch tags
@@ -62,16 +76,25 @@ jobs:
             - name: Get git info
               id: git_info
               run: |
-                  echo "COMMIT_MSG=$(git log -1 --pretty=format:"%s")" >> $GITHUB_ENV
-                  echo "PREVIOUS_TAG=$(git tag --sort=-v:refname | head -n 2 | tail -n 1)" >> $GITHUB_ENV
+                  EOF="EOF_$(openssl rand -hex 16)"
+                  {
+                      echo "COMMIT_MSG<<${EOF}"
+                      git log -1 --pretty=format:"%s"
+                      echo ""
+                      echo "${EOF}"
+                      echo "PREVIOUS_TAG<<${EOF}"
+                      git tag --sort=-v:refname | head -n 2 | tail -n 1
+                      echo "${EOF}"
+                  } >> "$GITHUB_ENV"
 
             - name: Get version info
               run: |
+                  EOF="EOF_$(openssl rand -hex 16)"
                   {
-                    echo 'VERSION_CONTENT<<EOF'
-                    cat versions.txt
-                    echo EOF
-                  } >> $GITHUB_ENV
+                      echo "VERSION_CONTENT<<${EOF}"
+                      cat versions.txt
+                      echo "${EOF}"
+                  } >> "$GITHUB_ENV"
             - name: Build Release Notes
               id: build_notes
               env:
@@ -84,7 +107,7 @@ jobs:
                   envsubst '$REPO $COMMIT_MSG $PREVIOUS_TAG $CURRENT_TAG $DIFF_URL $CUSTOM_INTRO_VAR $VERSION_CONTENT $BUILD_SIGNATURE' < .github/release_template.md > release_notes.md
 
             - name: Release
-              uses: softprops/action-gh-release@v3
+              uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
               if: github.ref_type == 'tag'
               with:
                   body_path: release_notes.md

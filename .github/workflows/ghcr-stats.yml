@@ -3,7 +3,13 @@ name: GHCR Stats
 on:
     workflow_dispatch: # to debug via triggering the workflow manually.
     schedule:
-        - cron: '0 0 * * 0' # run job every Sunday at midnight
+        - cron: '0 0 * * 0' # run job every Sunday at midnight UTC
+
+permissions: {}
+
+concurrency:
+    group: ghcr-stats
+    cancel-in-progress: false
 
 jobs:
     ghcr-stats:
@@ -11,18 +17,80 @@ jobs:
         permissions:
             contents: write
         steps:
-            - uses: actions/checkout@v6
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-            # generate the stats file.
-            - uses: actionstore/ghcr-stats@v1
-              with:
-                  owner: tfasz # repository owner, required.
-                  repo: openvpn # repository name, required.
-                  name: openvpn # package name, required.
-                  path: ghcr-stats.json
+            - name: Fetch GHCR stats
+              env:
+                  REPOSITORY: ${{ github.repository }}
+                  PACKAGE: openvpn
+              run: |
+                  python3 - <<'EOF'
+                  import json
+                  import os
+                  import re
+                  import sys
+                  import urllib.request
 
-            # commit the stats file.
-            - uses: EndBug/add-and-commit@v9
-              with:
-                  add: ghcr-stats.json
-                  message: 'update GHCR stats [skip ci]'
+                  repository = os.environ["REPOSITORY"]
+                  package = os.environ["PACKAGE"]
+                  url = f"https://github.com/{repository}/pkgs/container/{package}"
+
+                  def compact(n: int) -> str:
+                      if n >= 1_000_000:
+                          return f"{n / 1_000_000:.1f}".rstrip("0").rstrip(".") + "m"
+                      if n >= 1_000:
+                          return f"{n / 1_000:.1f}".rstrip("0").rstrip(".") + "k"
+                      return str(n)
+
+                  req = urllib.request.Request(url, headers={"User-Agent": "ghcr-stats-fetcher"})
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      html = resp.read().decode("utf-8")
+
+                  last_pub_match = re.search(
+                      r'Last published\s*</span>\s*<h3[^>]*title="(\d{4}-\d{2}-\d{2}T[^"]+)"',
+                      html,
+                  )
+                  total_match = re.search(
+                      r'Total downloads\s*</span>\s*<h3[^>]*title="(\d+)"',
+                      html,
+                  )
+                  daily_counts = [
+                      int(m) for m in re.findall(r'<rect[^>]*data-merge-count="(\d+)"', html)
+                  ]
+
+                  if not last_pub_match or not total_match or len(daily_counts) < 7:
+                      sys.exit("Failed to parse GHCR stats from package page")
+
+                  downloads = int(total_match.group(1))
+                  downloads_week = sum(daily_counts[:7])
+                  downloads_month = sum(daily_counts[:30])
+                  downloads_day = downloads_week // 7
+
+                  stats = {
+                      "last_updated": last_pub_match.group(1),
+                      "downloads": downloads,
+                      "downloads_compact": compact(downloads),
+                      "downloads_day": downloads_day,
+                      "downloads_day_compact": compact(downloads_day),
+                      "downloads_week": downloads_week,
+                      "downloads_week_compact": compact(downloads_week),
+                      "downloads_month": downloads_month,
+                      "downloads_month_compact": compact(downloads_month),
+                  }
+
+                  with open("ghcr-stats.json", "w", encoding="utf-8") as f:
+                      json.dump(stats, f, indent=2)
+                      f.write("\n")
+                  EOF
+
+            - name: Commit updated stats
+              run: |
+                  if git diff --quiet -- ghcr-stats.json; then
+                      echo "No changes to ghcr-stats.json"
+                      exit 0
+                  fi
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  git add -- ghcr-stats.json
+                  git commit -m "update GHCR stats [skip ci]"
+                  git push
