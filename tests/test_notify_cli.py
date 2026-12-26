@@ -95,6 +95,13 @@ def test_notify_cli_async_default(server_config):
         assert kwargs["start_new_session"] is True
         assert kwargs["stdin"] == subprocess.DEVNULL
 
+def test_notify_cli_async_empty_sys_executable(server_config):
+    with patch("ovpn_notify.sys.executable", ""), patch("subprocess.Popen") as mock_popen:
+        result = CliRunner().invoke(notify, ["-D", server_config.vpn_dir, "-e", "client-connect", "-c", "test"])
+        assert result.exit_code == 0
+        cmd = mock_popen.call_args[0][0]
+        assert cmd[0] == "/usr/bin/python3"
+
 def test_notify_cli_async_fail_open(server_config):
     with patch("subprocess.Popen", side_effect=OSError("spawn failed")):
         result = CliRunner().invoke(notify, ["-D", server_config.vpn_dir, "-e", "client-connect", "-c", "test"])
