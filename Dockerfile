@@ -8,10 +8,13 @@ LABEL org.opencontainers.image.source="https://github.com/tfasz/openvpn"\
 # Install runtime dependencies from signed Alpine APK repositories (no pip/PyPI).
 RUN apk add --no-cache openvpn iptables bash easy-rsa python3 py3-click py3-jinja2 tini && \
     ln -s /usr/share/easy-rsa/easyrsa /usr/local/bin && \
+    { getent group openvpn >/dev/null || addgroup -g 1194 openvpn; } && \
+    { getent passwd openvpn >/dev/null || adduser -D -H -h /nonexistent -u 1194 -G openvpn -s /sbin/nologin openvpn; } && \
     rm -rf /tmp/* /var/tmp/*
 
 # Set our ENV vars, working directory, exposed port, and scripts
-ENV OPENVPN=/etc/openvpn
+ENV OPENVPN=/etc/openvpn \
+    PYTHONDONTWRITEBYTECODE=1
 ENV EASYRSA=/usr/share/easy-rsa \
     EASYRSA_PKI=$OPENVPN/pki \
     EASYRSA_VARS_FILE=$OPENVPN/pki/vars

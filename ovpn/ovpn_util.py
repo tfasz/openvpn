@@ -1,9 +1,12 @@
 """Utility functions used across our various scripts."""
+import grp
 import json
-import os.path
+import os
 import subprocess
 from datetime import datetime
 from jinja2 import Environment, FileSystemLoader
+
+OPENVPN_GROUP = "openvpn"
 
 class ValidationException(Exception):
     """Exception used when validation issues occur."""
@@ -70,10 +73,21 @@ def render_template(template_file, template_data):
     template = env.get_template(template_file)
     return template.render(template_data)
 
+def set_file_permissions(file_path, mode, group=OPENVPN_GROUP):
+    """Set file mode and, when available and permitted, assign group ownership."""
+    os.chmod(file_path, mode)
+    if group is not None:
+        try:
+            gid = grp.getgrnam(group).gr_gid
+            os.chown(file_path, -1, gid)
+        except (KeyError, PermissionError):
+            pass
+
 def save_config(data, vpn_dir, config_file_name="config.json"):
-    """Save our config file"""
+    """Save our config file with restricted permissions for the openvpn group"""
     config_file = get_vpn_config_file(vpn_dir, config_file_name)
     write_json(config_file, data)
+    set_file_permissions(config_file, 0o640)
 
 def write_file(file_path, contents):
     """Write the contents of a string to specified file name"""

@@ -3,10 +3,44 @@ services:
     container_name: openvpn
     image: ghcr.io/tfasz/openvpn:latest
     restart: unless-stopped
+    cap_drop:
+      - ALL
     cap_add:
       - NET_ADMIN
+      - SETUID
+      - SETGID
+      # - NET_BIND_SERVICE  # Uncomment if listening on a privileged port < 1024 (e.g., TCP 443)
+      # - NET_RAW           # Uncomment only if the host kernel requires iptables-legacy
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./data:/etc/openvpn:ro
+    ports:
+      # Publish only the protocol/port configured in server.conf (default: UDP 1194)
+      - "1194:1194/udp"
+      # - "1194:1194/tcp"   # Use instead when running in TCP mode (-t)
+
+  # One-off admin service for config/PKI management (not started by `docker compose up`).
+  # Usage: docker compose run --rm openvpn-admin <ovpn_genconfig|ovpn_initpki|ovpn_getclient|ovpn_revokeclient> ...
+  openvpn-admin:
+    image: ghcr.io/tfasz/openvpn:latest
+    profiles:
+      - admin
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - ./data:/etc/openvpn
-    ports:
-      - "1194:1194"
-      - "1194:1194/udp"

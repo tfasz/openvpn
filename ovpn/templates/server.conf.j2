@@ -43,8 +43,8 @@ port {{ port }}
 dev tun0
 status /tmp/openvpn-status.log
 
-user nobody
-group nogroup
+user openvpn
+group openvpn
 
 {%- if slack_notify_url or notify_url %}
 script-security 2

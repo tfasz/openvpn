@@ -2,29 +2,33 @@
 #
 # Run the OpenVPN server normally
 #
-set -e
+set -euo pipefail
 
 echo "Starting OpenVPN container (release: ${OVPN_VERSION:-dev})"
 
+OPENVPN="${OPENVPN:-/etc/openvpn}"
 OVPN_NATDEVICE=eth0
 OVPN_SERVER="192.168.255.0/24"
 OVPN_ROUTES=([0]="192.168.254.0/24")
 
-cd $OPENVPN
-mkdir -p /dev/net
+cd "$OPENVPN"
 if [ ! -c /dev/net/tun ]; then
-    mknod /dev/net/tun c 10 200
+    mkdir -p /dev/net
+    if ! mknod /dev/net/tun c 10 200 2>/dev/null; then
+        echo "ERROR: /dev/net/tun device not found and cannot be created. Pass --device /dev/net/tun:/dev/net/tun." >&2
+        exit 1
+    fi
 fi
 
-iptables -t nat -C POSTROUTING -s $OVPN_SERVER -o $OVPN_NATDEVICE -j MASQUERADE 2>/dev/null || {
-  iptables -t nat -A POSTROUTING -s $OVPN_SERVER -o $OVPN_NATDEVICE -j MASQUERADE
+iptables -t nat -C POSTROUTING -s "$OVPN_SERVER" -o "$OVPN_NATDEVICE" -j MASQUERADE 2>/dev/null || {
+  iptables -t nat -A POSTROUTING -s "$OVPN_SERVER" -o "$OVPN_NATDEVICE" -j MASQUERADE
 }
 for i in "${OVPN_ROUTES[@]}"; do
-    iptables -t nat -C POSTROUTING -s "$i" -o $OVPN_NATDEVICE -j MASQUERADE 2>/dev/null || {
-      iptables -t nat -A POSTROUTING -s "$i" -o $OVPN_NATDEVICE -j MASQUERADE
+    iptables -t nat -C POSTROUTING -s "$i" -o "$OVPN_NATDEVICE" -j MASQUERADE 2>/dev/null || {
+      iptables -t nat -A POSTROUTING -s "$i" -o "$OVPN_NATDEVICE" -j MASQUERADE
     }
 done
 
 ARGS=("--config" "$OPENVPN/server.conf")
-echo "Running 'openvpn ${ARGS[@]}'"
-exec openvpn ${ARGS[@]}
+echo "Running 'openvpn ${ARGS[*]}'"
+exec openvpn "${ARGS[@]}"
