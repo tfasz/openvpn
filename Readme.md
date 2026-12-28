@@ -41,6 +41,7 @@ General security improvements include:
 * authenticate packets with `SHA256`
 * use modern AEAD ciphers (`AES-256-GCM`, `CHACHA20-POLY1305`, plus `AES-128-GCM` when PQC is not enforced) for data channel
 * verify server x509 certificate name matches VPN common name
+* harden container runtime by dropping all Linux capabilities except minimal required (`NET_ADMIN`, `SETUID`, `SETGID`), mounting rootfs and `/etc/openvpn` read-only at runtime, setting `no-new-privileges`, mapping `/dev/net/tun` via `devices:`, and dropping privileges to a dedicated `openvpn:openvpn` user/group (`1194:1194`) with `0640` permissions on `config.json` and `crl.pem`
 
 Feel free to suggest corrections, improvements, etc.
 
@@ -52,44 +53,53 @@ This guide will show you how to use Docker Compose to configure and run your Ope
 1. Ensure you have Docker and Docker Compose installed and working.
 2. Create a directory to manage your VPN server config.
 3. Copy the `docker-compose.yml` file from this project your directory.
+   * The runtime `openvpn` service mounts `./data:/etc/openvpn:ro` (read-only) with minimal capabilities and publishes only UDP `1194` by default.
+   * One-off configuration and PKI commands use the `openvpn-admin` service (under the `admin` profile, so `docker compose up -d` never starts it), which mounts `./data:/etc/openvpn` read-write.
+   * If you configure TCP mode (`-t`) or a different port (e.g., TCP `443`), update `ports:` in `docker-compose.yml` (and uncomment `NET_BIND_SERVICE` if binding a port `< 1024`).
 4. Generate your OpenVPN server.conf configuration by running (see examples below):
 
-       docker compose run --rm openvpn ovpn_genconfig ...
+       docker compose run --rm openvpn-admin ovpn_genconfig ...
 
 5. Initalize your PKI to create your CA and server keys:
 
-       docker compose run --rm openvpn ovpn_initpki
+       docker compose run --rm openvpn-admin ovpn_initpki
 
 6. Start your openvpn container with `docker compose up -d` and review startup logs with `docker logs -f openvpn`.
+
+### Upgrading Existing Installations
+
+Existing deployments generated before container hardening use `user nobody` / `group nogroup` in `data/server.conf` and will continue working as-is (including `ovpn_revokeclient`, which automatically keeps `crl.pem` at `0644` while `group nogroup` is present). To adopt the hardened runtime settings:
+* Update `user nobody` / `group nogroup` to `user openvpn` / `group openvpn` in `data/server.conf` (or re-run `ovpn_genconfig`), and tighten `data/config.json` and `data/crl.pem` permissions (`chown root:1194` and `chmod 640`).
+* Pass `/dev/net/tun` via `devices:` instead of relying on `CAP_MKNOD` or `--privileged`, then switch `./data` to `:ro` and enable `read_only: true` / `cap_drop: [ALL]`.
 
 ### Server Configuration Options
 
 You can view server configuration options by running:
 
-    docker compose run --rm openvpn ovpn_genconfig --help
+    docker compose run --rm openvpn-admin ovpn_genconfig --help
 
 #### Examples
 
 * listen on UDP port 1194 for the host `vpn.example.com` with DNS 8.8.8.8:
 
-      docker compose run --rm openvpn ovpn_genconfig -d 8.8.8.8 vpn.example.com
+      docker compose run --rm openvpn-admin ovpn_genconfig -d 8.8.8.8 vpn.example.com
 
 * listen on TCP port 1194 for the host `vpn.example.com` with DNS 8.8.8.8 and 8.8.4.4:
 
-      docker compose run --rm openvpn ovpn_genconfig -t -d 8.8.8.8 -d 8.8.4.4 vpn.example.com
+      docker compose run --rm openvpn-admin ovpn_genconfig -t -d 8.8.8.8 -d 8.8.4.4 vpn.example.com
 
 * listen on TCP port 443 for the host `vpn.example.com` with DNS 192.168.0.2:
 
-      docker compose run --rm openvpn ovpn_genconfig -t -p 443 -d 192.168.0.2 vpn.example.com
+      docker compose run --rm openvpn-admin ovpn_genconfig -t -p 443 -d 192.168.0.2 vpn.example.com
 
 * add notification to a Slack webhook or generic HTTP endpoint (such as [ntfy](https://ntfy.sh/)) for logging client connect/disconnect events (see below for more details):
 
-      docker compose run --rm openvpn ovpn_genconfig ... -s https://hooks.slack.com/...
-      docker compose run --rm openvpn ovpn_genconfig ... -n https://ntfy.example.com/openvpn -H "Tags: lock"
+      docker compose run --rm openvpn-admin ovpn_genconfig ... -s https://hooks.slack.com/...
+      docker compose run --rm openvpn-admin ovpn_genconfig ... -n https://ntfy.example.com/openvpn -H "Tags: lock"
 
 * disable strict post-quantum cryptography enforcement (still prefers PQC for modern clients, while allowing classical `prime256v1` fallback for older clients that do not support OpenSSL 3.5+ / ML-KEM):
 
-      docker compose run --rm openvpn ovpn_genconfig --no-enforce-pqc -d 8.8.8.8 vpn.example.com
+      docker compose run --rm openvpn-admin ovpn_genconfig --no-enforce-pqc -d 8.8.8.8 vpn.example.com
 
 ## Generate Client Config
 
@@ -97,7 +107,7 @@ Once your server is configured you can generate one or more client configuration
 
 1. Create your client and save the client configuration with:
 
-       docker compose run --rm openvpn ovpn_getclient [CLIENT-NAME] > client.ovpn
+       docker compose run --rm openvpn-admin ovpn_getclient [CLIENT-NAME] > client.ovpn
 
 This will create the client certificate if it does not yet exist and then output the config file
 which can be used by the client to setup the VPN config. If the client already exists it will just
@@ -107,7 +117,7 @@ output the config file.
 
 You can revoke a client certificate by running:
 
-      docker compose run --rm openvpn ovpn_revokeclient [CLIENT-NAME]
+      docker compose run --rm openvpn-admin ovpn_revokeclient [CLIENT-NAME]
 
 ## Connect / Disconnect Notifications (Slack & HTTP / ntfy)
 

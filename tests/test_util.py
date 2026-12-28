@@ -1,9 +1,19 @@
 # pylint: disable=import-error,missing-function-docstring,missing-module-docstring
-import os.path
+import grp
+import os
 from datetime import datetime
 
 import pytest
-from ovpn_util import load_config, read_file, read_x509, read_x509_end_date, render_template, save_config
+from ovpn_util import (
+    load_config,
+    read_file,
+    read_x509,
+    read_x509_end_date,
+    render_template,
+    save_config,
+    set_file_permissions,
+    write_file,
+)
 from tests import get_expected_output_file
 
 def test_load_config(get_sample_dir):
@@ -33,11 +43,31 @@ def test_save_config(get_temp_dir):
     save_config(data, get_temp_dir, "config.json")
     config = load_config(get_temp_dir, "config.json")
     assert config == {"foo": "bar", "enforcePQC": False}
+    config_stat = os.stat(os.path.join(get_temp_dir, "config.json"))
+    assert (config_stat.st_mode & 0o777) == 0o640
 
     data_pqc = {"foo": "bar", "enforcePQC": True}
     save_config(data_pqc, get_temp_dir, "config.json")
     config_pqc = load_config(get_temp_dir, "config.json")
     assert config_pqc == data_pqc
+
+def test_set_file_permissions(get_temp_dir):
+    target = os.path.join(get_temp_dir, "secret.txt")
+    write_file(target, "secret")
+
+    set_file_permissions(target, 0o640)
+    target_stat = os.stat(target)
+    assert (target_stat.st_mode & 0o777) == 0o640
+    if os.geteuid() == 0:
+        assert target_stat.st_gid == grp.getgrnam("openvpn").gr_gid
+
+    # Nonexistent group should fall back cleanly while still applying chmod
+    set_file_permissions(target, 0o600, group="nonexistent-ovpn-group")
+    assert (os.stat(target).st_mode & 0o777) == 0o600
+
+    # group=None should only apply chmod
+    set_file_permissions(target, 0o644, group=None)
+    assert (os.stat(target).st_mode & 0o777) == 0o644
 
 def test_render_template(get_sample_dir):
     data = load_config(get_sample_dir, "config.json")
