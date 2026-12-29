@@ -188,11 +188,16 @@ image, run tests and linting, and create a container image with:
 
 ## Check for Version Updates
 
-To check for the latest released versions, run the following and see if the `versions.txt` file changes. This
-will update the local `versions.txt` file with the current versions so they can be committed to the repository
-as versions change. We also merge this version info into the release notes when releases are created.
+Version updates are tracked in two parts:
 
-     ./check-for-updates.sh
+* **Alpine base image & GitHub Actions (Dependabot):** Because [Dockerfile](Dockerfile) pins the Alpine base image by version and SHA256 digest, [`.github/dependabot.yml`](.github/dependabot.yml) runs weekly (Sundays) to open PRs for new Alpine releases (and GitHub Action updates).
+* **Alpine APK packages (`check-for-updates.sh`):** The weekly [Check for Updates](.github/workflows/check-for-updates.yml) workflow—or running `./check-for-updates.sh` locally—rebuilds with `--no-cache` to pull the latest OpenVPN, OpenSSL, EasyRSA, and Python packages from the pinned Alpine branch and updates [`versions.txt`](versions.txt). That version info is merged into the release notes and title when releases are created.
+
+*Note:* Dependabot PRs that bump the Alpine base image in `Dockerfile` do not update `versions.txt`. After merging a Dependabot Alpine update, run `./check-for-updates.sh` locally (or trigger the `Check for Updates` workflow manually) before tagging a release so `versions.txt` reflects the new Alpine version.
+
+```bash
+./check-for-updates.sh
+```
 
 ## Releases
 
