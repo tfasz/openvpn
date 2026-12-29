@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 from datetime import datetime
+import click
 from jinja2 import Environment, FileSystemLoader
 
 OPENVPN_GROUP = "openvpn"
@@ -72,6 +73,18 @@ def render_template(template_file, template_data):
     env = Environment(loader = FileSystemLoader(template_dir), autoescape = True)
     template = env.get_template(template_file)
     return template.render(template_data)
+
+def get_ca_passphrase(confirm=False):
+    """Return CA passphrase from OVPN_CA_PASSPHRASE env var or interactive prompt on stderr."""
+    passphrase = os.environ.get("OVPN_CA_PASSPHRASE")
+    if passphrase:
+        return passphrase
+    return click.prompt(
+        "Enter CA private key passphrase",
+        hide_input=True,
+        confirmation_prompt=confirm,
+        err=True,
+    )
 
 def set_file_permissions(file_path, mode, group=OPENVPN_GROUP):
     """Set file mode and, when available and permitted, assign group ownership."""

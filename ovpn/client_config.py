@@ -15,15 +15,19 @@ class ClientConfig:
         client_key_file = f"{self.pki_config.pki_dir}/private/{name}.key"
         return client_key_file
 
-    def generate(self, client_key_file, name):
+    def client_exists(self, name):
+        """Return True if a client key already exists for name."""
+        return os.path.exists(self.get_client_key_file(name))
+
+    def generate(self, client_key_file, name, ca_passphrase=None):
         """Create a client cert if it doesn't yet exist"""
         if not os.path.exists(client_key_file):
-            self.pki_config.gen_client(name)
+            self.pki_config.gen_client(name, ca_passphrase=ca_passphrase)
 
-    def get(self, name):
+    def get(self, name, ca_passphrase=None):
         """Get the clients config as a string"""
         client_key_file = self.get_client_key_file(name)
-        self.generate(client_key_file, name)
+        self.generate(client_key_file, name, ca_passphrase=ca_passphrase)
 
         # Now that we have a client created, generate the OVPN config file
         data = self.vpn_config
@@ -33,11 +37,11 @@ class ClientConfig:
         data["tls_crypt_key"] = read_file(f"{self.pki_config.pki_dir}/tls-crypt.key")
         return data
 
-    def revoke(self, name):
+    def revoke(self, name, ca_passphrase=None):
         """Revoke a client's certificate"""
         client_key_file = self.get_client_key_file(name)
         if not os.path.exists(client_key_file):
             raise ValidationException(f"Unable to find client key for \"{name}\".")
 
         # revoke client and re-generate the CRL
-        self.pki_config.revoke_client(name)
+        self.pki_config.revoke_client(name, ca_passphrase=ca_passphrase)
