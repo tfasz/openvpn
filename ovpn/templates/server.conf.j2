@@ -3,9 +3,13 @@ verb 3
 key /etc/openvpn/pki/private/{{ common_name }}.key
 ca /etc/openvpn/pki/ca.crt
 cert /etc/openvpn/pki/issued/{{ common_name }}.crt
+{%- if tlsCryptV2 %}
+tls-crypt-v2 /etc/openvpn/pki/tls-crypt-v2-server.key
+tls-crypt-v2-verify /usr/local/bin/ovpn_tlscrypt_verify
+{%- else %}
 tls-crypt /etc/openvpn/pki/tls-crypt.key
+{%- endif %}
 crl-verify /etc/openvpn/crl.pem
-key-direction 0
 verify-client-cert require
 remote-cert-tls client
 keepalive 10 120
@@ -46,8 +50,10 @@ status /tmp/openvpn-status.log
 user openvpn
 group openvpn
 
-{%- if slack_notify_url or notify_url %}
+{%- if tlsCryptV2 or slack_notify_url or notify_url %}
 script-security 2
+{%- endif %}
+{%- if slack_notify_url or notify_url %}
 client-connect /usr/local/bin/ovpn_notify
 client-disconnect /usr/local/bin/ovpn_notify
 {%- endif %}

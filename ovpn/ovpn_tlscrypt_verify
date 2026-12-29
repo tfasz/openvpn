@@ -1,0 +1,23 @@
+#!/bin/sh
+#
+# OpenVPN tls-crypt-v2-verify hook.
+# Rejects connections whose client key metadata matches a revoked client name
+# before the TLS handshake / OpenSSL parsing begins.
+#
+set -eu
+PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+
+# OpenVPN sets metadata_type=0 for user-supplied metadata (client name)
+# and writes the raw decoded metadata bytes to metadata_file.
+[ "${metadata_type:-}" = "0" ] || exit 1
+[ -n "${metadata_file:-}" ] && [ -r "${metadata_file}" ] || exit 1
+
+CLIENT_NAME="$(cat "${metadata_file}")"
+[ -n "${CLIENT_NAME}" ] || exit 1
+
+REVOKED_FILE="${OPENVPN:-/etc/openvpn}/tls-crypt-v2-revoked"
+if [ -r "${REVOKED_FILE}" ] && grep -Fxq -- "${CLIENT_NAME}" "${REVOKED_FILE}"; then
+    exit 1
+fi
+
+exit 0

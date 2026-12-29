@@ -20,11 +20,13 @@ from server_config import ServerConfig
 @click.option("-m", "--mtu", type=int, default=1500, help="MTU size for VPN tunnel", metavar="<MTU>")
 @click.option("--enforce-pqc/--no-enforce-pqc", default=True,
               help="Enforce post-quantum cryptography algorithms (default: enabled)")
-def gen_server(vpndir, name, port, tcp, dns, slack_notify, notify_url, notify_header, mtu, enforce_pqc):
+@click.option("--tls-crypt-v2/--no-tls-crypt-v2", default=True,
+              help="Use per-client tls-crypt-v2 control channel keys (default: enabled)")
+def gen_server(vpndir, name, port, tcp, dns, slack_notify, notify_url, notify_header, mtu, enforce_pqc, tls_crypt_v2):
     """Generate VPN server config for NAME"""
     server_config = ServerConfig(
         vpndir, name, port, tcp, dns, slack_notify, mtu, enforce_pqc,
-        notify_url=notify_url, notify_headers=notify_header,
+        notify_url=notify_url, notify_headers=notify_header, tls_crypt_v2=tls_crypt_v2,
     )
     server_config.save()
 

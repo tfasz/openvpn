@@ -3,6 +3,8 @@ import os.path
 import pytest
 from client_config import ClientConfig
 from ovpn_util import load_config, ValidationException
+from pki_config import PkiConfig
+from server_config import ServerConfig
 from tests import PKI_BIN_DIR
 
 def test_get_client_config(pki_config):
@@ -44,7 +46,26 @@ def test_revoke_client_config(pki_config):
 def test_get_existing_client_with_offline_ca(pki_config):
     """Existing clients can still be re-exported after ca.key is moved offline."""
     client = ClientConfig(pki_config.vpn_dir, PKI_BIN_DIR)
-    client.get("test")
+    data1 = client.get("test")
+    data2 = client.get("test2")
+    assert "BEGIN OpenVPN tls-crypt-v2 client key" in data1["tls_crypt_key"]
+    assert data1["tls_crypt_key"] != data2["tls_crypt_key"]
+
     os.remove(pki_config.ca_key_file)
     data = client.get("test")
     assert "BEGIN CERTIFICATE" in data["client_cert"]
+
+    # Removing the per-client tls-crypt-v2 key simulates migrating an existing cert to tls-crypt-v2
+    os.remove(pki_config.get_client_tls_crypt_v2_key("test"))
+    migrated = client.get("test")
+    assert "BEGIN OpenVPN tls-crypt-v2 client key" in migrated["tls_crypt_key"]
+
+def test_get_client_legacy_tls_crypt(get_temp_dir):
+    """Verify legacy shared tls-crypt still works when tlsCryptV2 is disabled."""
+    legacy_server = ServerConfig(get_temp_dir, "vpn.example.com", 1194, True, ["192.168.0.2"], tls_crypt_v2=False)
+    legacy_server.save()
+    pki = PkiConfig(get_temp_dir, PKI_BIN_DIR)
+    pki.init()
+    client = ClientConfig(get_temp_dir, PKI_BIN_DIR)
+    data = client.get("legacy-user")
+    assert "BEGIN OpenVPN Static key V1" in data["tls_crypt_key"]

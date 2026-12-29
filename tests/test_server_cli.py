@@ -21,6 +21,14 @@ def test_server_cli_no_pqc(get_temp_dir):
     assert read_file(os.path.join(get_temp_dir, "server.conf")) == read_expected_output("test-server-no-pqc.conf")
     assert load_config(get_temp_dir)["enforcePQC"] is False
 
+def test_server_cli_no_tls_crypt_v2(get_temp_dir):
+    result = CliRunner().invoke(gen_server, ["-t", "-d", "192.168.0.2", "-d", "192.168.0.3", "-D", get_temp_dir,
+                                             "--no-tls-crypt-v2", "vpn.example.com"])
+    print(f"{result.output}")
+    assert result.exit_code == 0
+    assert read_file(os.path.join(get_temp_dir, "server.conf")) == read_expected_output("test-server-no-tls-crypt-v2.conf")
+    assert load_config(get_temp_dir)["tlsCryptV2"] is False
+
 def test_server_cli_slack(get_temp_dir):
     result = CliRunner().invoke(gen_server, ["-t", "-d", "192.168.0.2", "-d", "192.168.0.3", "-D", get_temp_dir,
                                              "-s", "https://hooks.slack.com/foo", "vpn.example.com"])
