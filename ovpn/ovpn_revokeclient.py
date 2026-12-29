@@ -4,7 +4,7 @@
 import sys
 import click
 from client_config import ClientConfig
-from ovpn_util import ValidationException
+from ovpn_util import get_ca_passphrase, ValidationException
 
 @click.command()
 @click.argument("name")
@@ -14,9 +14,12 @@ def revoke_client(name, vpndir, bindir):
     """Revoke the ovpn cert file for a user."""
     try:
         client_config = ClientConfig(vpndir, bindir)
-        client_config.revoke(name)
+        ca_passphrase = None
+        if client_config.client_exists(name) and client_config.pki_config.is_ca_key_encrypted():
+            ca_passphrase = get_ca_passphrase()
+        client_config.revoke(name, ca_passphrase=ca_passphrase)
     except ValidationException as ex:
-        print(ex)
+        click.echo(ex, err=True)
         sys.exit(1)
 
 if __name__ == '__main__':

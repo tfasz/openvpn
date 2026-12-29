@@ -34,7 +34,7 @@ some other projects and blog posts including:
 * https://polansky.co/blog/hardening-openvpn-in-2020/
 
 General security improvements include:
-* use ECDSA certificates with prime256v1 curve
+* use ECDSA certificates with prime256v1 curve (with optional passphrase-protected CA keys via `--passphrase` and offline-CA support)
 * require a minimum of TLS version 1.3
 * enforce post-quantum hybrid key exchange (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) and 256-bit ciphers by default on new installs (can be disabled with `--no-enforce-pqc` for legacy clients)
 * use tls-crypt to authenticate tcp control channel packets
@@ -60,7 +60,7 @@ This guide will show you how to use Docker Compose to configure and run your Ope
 
        docker compose run --rm openvpn-admin ovpn_genconfig ...
 
-5. Initalize your PKI to create your CA and server keys:
+5. Initialize your PKI to create your CA and server keys (add `--passphrase` to encrypt the CA private key; see [Protecting the CA Private Key](#protecting-the-ca-private-key-passphrase--offline-ca) below):
 
        docker compose run --rm openvpn-admin ovpn_initpki
 
@@ -118,6 +118,44 @@ output the config file.
 You can revoke a client certificate by running:
 
       docker compose run --rm openvpn-admin ovpn_revokeclient [CLIENT-NAME]
+
+## Protecting the CA Private Key (Passphrase & Offline CA)
+
+The running OpenVPN server **never needs the CA private key** (`data/pki/private/ca.key`)—it only needs `ca.crt`, the server cert/key, `tls-crypt.key`, and `crl.pem`. For stronger post-compromise protection, you can encrypt `ca.key` with a passphrase and/or move it off the live VPN host.
+
+### Examples: Passphrase-Protected CA (`--passphrase`)
+
+* Initialize PKI with an interactive CA passphrase prompt (minimum 8 characters; hidden input with confirmation):
+
+      docker compose run --rm openvpn-admin ovpn_initpki --passphrase
+
+* Initialize PKI non-interactively using the `OVPN_CA_PASSPHRASE` environment variable (avoids putting the passphrase in shell history or `ps`):
+
+      docker compose run --rm -e OVPN_CA_PASSPHRASE openvpn-admin ovpn_initpki --passphrase
+
+* Create a new client certificate when `ca.key` is encrypted (`ovpn_getclient` automatically detects the encrypted CA key and prompts on `stderr`, or reads `OVPN_CA_PASSPHRASE` so `stdout` stays clean for `>` redirection):
+
+      docker compose run --rm -e OVPN_CA_PASSPHRASE openvpn-admin ovpn_getclient alice > alice.ovpn
+
+  *(Re-exporting an already-created client does not require the CA key or passphrase.)*
+
+* Revoke a client certificate when `ca.key` is encrypted (prompts interactively on `stderr` or reads `OVPN_CA_PASSPHRASE`):
+
+      docker compose run --rm openvpn-admin ovpn_revokeclient alice
+
+* Encrypt an existing unencrypted `ca.key` in place without regenerating any certificates:
+
+      openssl pkey -in data/pki/private/ca.key -aes256 -out data/pki/private/ca.key.enc
+      chmod 600 data/pki/private/ca.key.enc
+      mv data/pki/private/ca.key.enc data/pki/private/ca.key
+
+### Offline CA Workflow (Highest Security)
+
+After running `ovpn_initpki` and generating your initial client configs, move `data/pki/private/ca.key` off the VPN server to encrypted offline storage (such as a password manager or offline USB):
+
+      mv data/pki/private/ca.key /path/to/offline-backup/ca.key
+
+The OpenVPN container continues running normally without `ca.key`, and existing clients can still be re-exported with `ovpn_getclient`. Whenever you need to mint or revoke a client certificate, temporarily restore `ca.key` to `data/pki/private/ca.key`, run `ovpn_getclient` or `ovpn_revokeclient`, and remove `ca.key` from the server again (or run `openvpn-admin` on a separate offline machine and copy the updated `crl.pem` back to the server).
 
 ## Connect / Disconnect Notifications (Slack & HTTP / ntfy)
 
