@@ -27,6 +27,7 @@ def load_config(vpn_dir, config_file_name="config.json"):
     config_file = get_vpn_config_file(vpn_dir, config_file_name)
     config = load_json(config_file)
     config.setdefault("enforcePQC", False)
+    config.setdefault("tlsCryptV2", False)
     return config
 
 def load_json(json_file):

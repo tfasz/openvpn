@@ -37,7 +37,7 @@ General security improvements include:
 * use ECDSA certificates with prime256v1 curve (with optional passphrase-protected CA keys via `--passphrase` and offline-CA support)
 * require a minimum of TLS version 1.3
 * enforce post-quantum hybrid key exchange (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) and 256-bit ciphers by default on new installs (can be disabled with `--no-enforce-pqc` for legacy clients)
-* use tls-crypt to authenticate tcp control channel packets
+* use per-client `tls-crypt-v2` control-channel keys with pre-TLS revocation checks (`tls-crypt-v2-verify`) by default on new installs (can be disabled with `--no-tls-crypt-v2` for legacy clients; existing installs without `tlsCryptV2` in `config.json` automatically stay on `tls-crypt` until migrated)
 * authenticate packets with `SHA256`
 * use modern AEAD ciphers (`AES-256-GCM`, `CHACHA20-POLY1305`, plus `AES-128-GCM` when PQC is not enforced) for data channel
 * verify server x509 certificate name matches VPN common name
@@ -68,9 +68,10 @@ This guide will show you how to use Docker Compose to configure and run your Ope
 
 ### Upgrading Existing Installations
 
-Existing deployments generated before container hardening use `user nobody` / `group nogroup` in `data/server.conf` and will continue working as-is (including `ovpn_revokeclient`, which automatically keeps `crl.pem` at `0644` while `group nogroup` is present). To adopt the hardened runtime settings:
+Existing deployments generated before container hardening use `user nobody` / `group nogroup` in `data/server.conf` and shared `tls-crypt` (`tlsCryptV2` defaults to `false` when absent from `config.json`), so pulling a newer image continues working without breaking existing clients. To adopt the newer hardening features:
 * Update `user nobody` / `group nogroup` to `user openvpn` / `group openvpn` in `data/server.conf` (or re-run `ovpn_genconfig`), and tighten `data/config.json` and `data/crl.pem` permissions (`chown root:1194` and `chmod 640`).
 * Pass `/dev/net/tun` via `devices:` instead of relying on `CAP_MKNOD` or `--privileged`, then switch `./data` to `:ro` and enable `read_only: true` / `cap_drop: [ALL]`.
+* To migrate an existing PKI from shared `tls-crypt` to per-client `tls-crypt-v2` without regenerating certificates: re-run `ovpn_genconfig` (enables `tlsCryptV2`), generate the server key (`docker compose run --rm openvpn-admin openvpn --genkey tls-crypt-v2-server /etc/openvpn/pki/tls-crypt-v2-server.key && chmod 600 data/pki/tls-crypt-v2-server.key`), re-export each client with `ovpn_getclient <name> > <name>.ovpn` (automatically mints per-client keys without needing `ca.key`), and restart the server.
 
 ### Server Configuration Options
 
@@ -100,6 +101,10 @@ You can view server configuration options by running:
 * disable strict post-quantum cryptography enforcement (still prefers PQC for modern clients, while allowing classical `prime256v1` fallback for older clients that do not support OpenSSL 3.5+ / ML-KEM):
 
       docker compose run --rm openvpn-admin ovpn_genconfig --no-enforce-pqc -d 8.8.8.8 vpn.example.com
+
+* use legacy shared `tls-crypt` instead of per-client `tls-crypt-v2` (for older OpenVPN clients that do not support `tls-crypt-v2`):
+
+      docker compose run --rm openvpn-admin ovpn_genconfig --no-tls-crypt-v2 -d 8.8.8.8 vpn.example.com
 
 ## Generate Client Config
 

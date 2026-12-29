@@ -20,8 +20,9 @@ def test_load_config(get_sample_dir):
     config = load_config(get_sample_dir, "config.json")
     assert config["common_name"] == "vpn.example.com"
     assert config["dns_servers"][0] == "1.1.1.1"
-    # Existing installs without enforcePQC in config.json should default to False
+    # Existing installs without enforcePQC/tlsCryptV2 in config.json should default to False
     assert config["enforcePQC"] is False
+    assert config["tlsCryptV2"] is False
 
 def test_read_file():
     assert read_file(get_expected_output_file("foo.txt")) == "FOO"
@@ -42,11 +43,11 @@ def test_save_config(get_temp_dir):
     data = {"foo": "bar"}
     save_config(data, get_temp_dir, "config.json")
     config = load_config(get_temp_dir, "config.json")
-    assert config == {"foo": "bar", "enforcePQC": False}
+    assert config == {"foo": "bar", "enforcePQC": False, "tlsCryptV2": False}
     config_stat = os.stat(os.path.join(get_temp_dir, "config.json"))
     assert (config_stat.st_mode & 0o777) == 0o640
 
-    data_pqc = {"foo": "bar", "enforcePQC": True}
+    data_pqc = {"foo": "bar", "enforcePQC": True, "tlsCryptV2": True}
     save_config(data_pqc, get_temp_dir, "config.json")
     config_pqc = load_config(get_temp_dir, "config.json")
     assert config_pqc == data_pqc
@@ -77,6 +78,10 @@ def test_render_template(get_sample_dir):
     data["tls_crypt_key"] = "secret"
     output = render_template("client.ovpn.j2", data)
     assert output == CLIENT_CONF
+
+    data["tlsCryptV2"] = True
+    output_v2 = render_template("client.ovpn.j2", data)
+    assert output_v2 == CLIENT_CONF.replace("<tls-crypt>", "<tls-crypt-v2>").replace("</tls-crypt>", "</tls-crypt-v2>")
 
 TEST_CERT="""-----BEGIN CERTIFICATE-----
 MIIDejCCAmKgAwIBAgIRAJkR2Pi5GXpWvq9Hpv+VZLIwDQYJKoZIhvcNAQELBQAw

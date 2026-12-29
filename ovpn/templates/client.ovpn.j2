@@ -17,6 +17,12 @@ verb 3
 <key>
 {{ client_key | trim }}
 </key>
+{%- if tlsCryptV2 %}
+<tls-crypt-v2>
+{{ tls_crypt_key | trim }}
+</tls-crypt-v2>
+{%- else %}
 <tls-crypt>
 {{ tls_crypt_key | trim }}
 </tls-crypt>
+{%- endif %}

@@ -30,11 +30,17 @@ class ClientConfig:
         self.generate(client_key_file, name, ca_passphrase=ca_passphrase)
 
         # Now that we have a client created, generate the OVPN config file
-        data = self.vpn_config
+        data = dict(self.vpn_config)
         data["client_key"] = read_file(client_key_file)
         data["client_cert"] = read_x509(f"{self.pki_config.pki_dir}/issued/{name}.crt")
         data["ca_cert"] = read_file(f"{self.pki_config.pki_dir}/ca.crt")
-        data["tls_crypt_key"] = read_file(f"{self.pki_config.pki_dir}/tls-crypt.key")
+        if data["tlsCryptV2"]:
+            client_tc_key = self.pki_config.get_client_tls_crypt_v2_key(name)
+            if not os.path.exists(client_tc_key):
+                self.pki_config.gen_client_tls_crypt_v2_key(name)
+            data["tls_crypt_key"] = read_file(client_tc_key)
+        else:
+            data["tls_crypt_key"] = read_file(self.pki_config.tls_crypt_key)
         return data
 
     def revoke(self, name, ca_passphrase=None):

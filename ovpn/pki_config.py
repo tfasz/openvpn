@@ -1,4 +1,5 @@
 """Manage the PKI config for the VPN server"""
+import base64
 import os
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ class PkiConfig:
         self.easyrsa_vars_file = os.path.join(self.pki_dir, "vars")
         self.easyrsa_bin = os.path.join(pki_bin_dir, "easyrsa")
         self.tls_crypt_key = os.path.join(self.pki_dir, "tls-crypt.key")
+        self.tls_crypt_v2_server_key = os.path.join(self.pki_dir, "tls-crypt-v2-server.key")
         self.ca_key_file = os.path.join(self.pki_dir, "private", "ca.key")
 
     def exec(self, cmd, passin=None, passout=None):
@@ -106,9 +108,14 @@ class PkiConfig:
             # EasyRSA 3.2 requires both passin and passout for build-ca to encrypt and self-sign.
             self.exec_pki("build-ca", passin=ca_passphrase, passout=ca_passphrase)
 
-        # Create our secret for the TLS crypt key
-        self.exec(f"/usr/sbin/openvpn --genkey secret {self.tls_crypt_key}")
-        os.chmod(self.tls_crypt_key, 0o600)
+        # Create our control-channel encryption key (tls-crypt-v2 server key by default, or legacy tls-crypt key)
+        if config["tlsCryptV2"]:
+            self.exec(f"/usr/sbin/openvpn --genkey tls-crypt-v2-server {self.tls_crypt_v2_server_key}")
+            os.chmod(self.tls_crypt_v2_server_key, 0o600)
+            self._write_revoked_clients(set())
+        else:
+            self.exec(f"/usr/sbin/openvpn --genkey secret {self.tls_crypt_key}")
+            os.chmod(self.tls_crypt_key, 0o600)
 
         # Generate an unencrypted server key so OpenVPN can boot unattended, then sign with the CA.
         # You can view the certificate details with: openssl x509 -text -noout -in issued/<vpn name>.crt
@@ -118,12 +125,64 @@ class PkiConfig:
         # Init CRL
         self.gen_crl(ca_passphrase=ca_passphrase)
 
+    def get_client_tls_crypt_v2_key(self, name):
+        """Return the path to a client's per-client tls-crypt-v2 wrapped key."""
+        return os.path.join(self.pki_dir, "private", f"{name}-tls-crypt-v2.key")
+
+    def _get_revoked_file(self):
+        """Return the path to the pre-TLS revoked client list used by ovpn_tlscrypt_verify."""
+        return os.path.join(self.vpn_dir, "tls-crypt-v2-revoked")
+
     def _uses_legacy_nogroup(self):
         """Return True if server.conf still drops privileges to legacy 'group nogroup'."""
         server_conf = os.path.join(self.vpn_dir, "server.conf")
         if not os.path.exists(server_conf):
             return False
         return any(line.strip() == "group nogroup" for line in read_file(server_conf).splitlines())
+
+    def _set_runtime_file_permissions(self, file_path, warn_legacy=False):
+        """Apply 0640 root:openvpn permissions, or 0644 when server.conf uses legacy 'group nogroup'."""
+        if self._uses_legacy_nogroup():
+            if warn_legacy:
+                print("Warning: server.conf uses legacy 'group nogroup'; keeping crl.pem world-readable (0644). "
+                      "Update server.conf to 'user openvpn' / 'group openvpn' to enable 0640 permissions.")
+            set_file_permissions(file_path, 0o644, group=None)
+        else:
+            set_file_permissions(file_path, 0o640)
+
+    def _read_revoked_clients(self):
+        """Read the set of revoked client names from tls-crypt-v2-revoked."""
+        revoked_file = self._get_revoked_file()
+        if not os.path.exists(revoked_file):
+            return set()
+        return {line.strip() for line in read_file(revoked_file).splitlines() if line.strip()}
+
+    def _write_revoked_clients(self, revoked_names):
+        """Persist the sorted list of revoked client names for pre-TLS tls-crypt-v2 verification."""
+        revoked_file = self._get_revoked_file()
+        contents = "\n".join(sorted(revoked_names)) + ("\n" if revoked_names else "")
+        write_file(revoked_file, contents)
+        self._set_runtime_file_permissions(revoked_file)
+
+    def gen_client_tls_crypt_v2_key(self, name):
+        """Mint a unique per-client tls-crypt-v2 key with base64-encoded client name metadata."""
+        self.ensure_init()
+        if not os.path.exists(self.tls_crypt_v2_server_key):
+            raise ValidationException(
+                f"tls-crypt-v2 server key not found at {self.tls_crypt_v2_server_key} - have you run ovpn_initpki?"
+            )
+        client_tc_key = self.get_client_tls_crypt_v2_key(name)
+        metadata = base64.b64encode(name.encode("utf-8")).decode("ascii")
+        self.exec(
+            f"/usr/sbin/openvpn --tls-crypt-v2 {self.tls_crypt_v2_server_key} "
+            f"--genkey tls-crypt-v2-client {client_tc_key} {metadata}"
+        )
+        os.chmod(client_tc_key, 0o600)
+        revoked = self._read_revoked_clients()
+        if name in revoked:
+            revoked.discard(name)
+            self._write_revoked_clients(revoked)
+        return client_tc_key
 
     def gen_crl(self, ca_passphrase=None):
         """Generate the CRL for the server"""
@@ -134,13 +193,7 @@ class PkiConfig:
         # copy updated CRL from PKI dir to the VPN dir
         crl_dest = os.path.join(self.vpn_dir, "crl.pem")
         shutil.copy(os.path.join(self.pki_dir, "crl.pem"), crl_dest)
-        if self._uses_legacy_nogroup():
-            # Keep 0644 for un-migrated installs still running OpenVPN as nobody:nogroup
-            print("Warning: server.conf uses legacy 'group nogroup'; keeping crl.pem world-readable (0644). "
-                  "Update server.conf to 'user openvpn' / 'group openvpn' to enable 0640 permissions.")
-            set_file_permissions(crl_dest, 0o644, group=None)
-        else:
-            set_file_permissions(crl_dest, 0o640)
+        self._set_runtime_file_permissions(crl_dest, warn_legacy=True)
 
     def ensure_init(self):
         """Ensure that the PKI directory exists"""
@@ -154,9 +207,18 @@ class PkiConfig:
         # You can view the certificate details with: openssl x509 -text -noout -in issued/<name>.crt
         self.exec_pki(f"gen-req {name} nopass")
         self.exec_pki(f"sign-req client {name}", passin=passin)
+        if load_config(self.vpn_dir)["tlsCryptV2"]:
+            self.gen_client_tls_crypt_v2_key(name)
 
     def revoke_client(self, name, ca_passphrase=None):
         """Revoke the client certificate for name"""
         passin = self._resolve_ca_passphrase(ca_passphrase)
         self.exec_pki(f"revoke {name}", passin=passin)
         self.gen_crl(ca_passphrase=passin)
+        if load_config(self.vpn_dir)["tlsCryptV2"]:
+            revoked = self._read_revoked_clients()
+            revoked.add(name)
+            self._write_revoked_clients(revoked)
+            client_tc_key = self.get_client_tls_crypt_v2_key(name)
+            if os.path.exists(client_tc_key):
+                os.remove(client_tc_key)

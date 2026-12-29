@@ -13,7 +13,7 @@ def test_pki_cli(server_config):
     assert os.path.exists(os.path.join(pki_dir, "crl.pem"))
     assert os.path.exists(os.path.join(pki_dir, "private/ca.key"))
     assert os.path.exists(os.path.join(pki_dir, "private/vpn.example.com.key"))
-    assert os.path.exists(os.path.join(pki_dir, "tls-crypt.key"))
+    assert os.path.exists(os.path.join(pki_dir, "tls-crypt-v2-server.key"))
     assert PkiConfig(server_config.vpn_dir, PKI_BIN_DIR).is_ca_key_encrypted() is False
 
 def test_pki_cli_passphrase_prompt(server_config, monkeypatch):
